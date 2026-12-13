@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -47,6 +47,12 @@ export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(true);
   const [copiedTarget, setCopiedTarget] = useState<boolean>(false);
   const [compileTick, setCompileTick] = useState<number>(0);
+  const [runCount, setRunCount] = useState<number>(1);
+  const [lastRunAt, setLastRunAt] = useState<string>(() =>
+    new Date().toLocaleTimeString()
+  );
+  const [justRan, setJustRan] = useState<boolean>(false);
+  const outputPanelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -56,7 +62,62 @@ export default function App() {
 
   const compilation = useMemo(() => {
     void compileTick;
-    return compileAndRunAtto(sourceCode, optOptions, true);
+    try {
+      return compileAndRunAtto(sourceCode, optOptions, true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        tokens: [],
+        ast: {
+          kind: "Program" as const,
+          body: [],
+          span: { line: 1, column: 1, endLine: 1, endColumn: 1, offset: 0, length: 0 },
+        },
+        symbols: [],
+        diagnostics: [
+          {
+            id: "internal-err",
+            severity: "error" as const,
+            stage: "Runtime" as const,
+            message: `Compiler exception: ${msg}`,
+            span: { line: 1, column: 1, endLine: 1, endColumn: 1, offset: 0, length: 0 },
+          },
+        ],
+        irBefore: { functions: [], models: [], actors: [], targets: [] },
+        irAfter: { functions: [], models: [], actors: [], targets: [] },
+        optReport: {
+          opsBefore: 0,
+          opsAfter: 0,
+          reductionPercent: 0,
+          fusedKernels: 0,
+          quantizedOps: 0,
+          passes: [],
+        },
+        generatedCode: {
+          x86_64: "",
+          arm64: "",
+          llvm_ir: "",
+          cuda: "",
+          jvm_java: "",
+          python_pytorch: "",
+          cpp20_simd: "",
+          rust_ndarray: "",
+          wasm_simd: "",
+        },
+        execution: {
+          success: false,
+          stdout: [],
+          logs: [{ kind: "error" as const, text: msg }],
+          returnValue: msg,
+          executionMs: 0,
+          tensorOpsExecuted: 0,
+          actorMessagesProcessed: 0,
+          peakMemoryKb: 0,
+        },
+        compileMs: 0,
+        astNodeCount: 0,
+      };
+    }
   }, [sourceCode, optOptions, compileTick]);
 
   const errorCount = compilation.diagnostics.filter(
@@ -77,6 +138,8 @@ export default function App() {
     if (ex) {
       setSourceCode(ex.code);
       setInspectorTab("runtime");
+      setRunCount((c) => c + 1);
+      setLastRunAt(new Date().toLocaleTimeString());
     }
   };
 
@@ -86,10 +149,18 @@ export default function App() {
 
   const handleCompileAndRun = () => {
     setCompileTick((t) => t + 1);
-    if (activeView !== "workbench") {
-      setActiveView("workbench");
-    }
+    setRunCount((c) => c + 1);
+    setLastRunAt(new Date().toLocaleTimeString());
+    setActiveView("workbench");
     setInspectorTab("runtime");
+    setJustRan(true);
+    setTimeout(() => setJustRan(false), 500);
+    requestAnimationFrame(() => {
+      outputPanelRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    });
   };
 
   const handleDownloadSource = () => {
@@ -169,7 +240,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleCompileAndRun}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="cursor-pointer inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 active:scale-[0.98] rounded-lg transition-all whitespace-nowrap shrink-0"
             >
               <Play className="w-3.5 h-3.5" />
               <span>Compile & Run</span>
@@ -383,7 +454,7 @@ export default function App() {
                     <span className="font-mono">{selectedExampleId}.atto</span>
                   </div>
                   <div className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                    {lineNumbers.length} lines
+                    {lineNumbers.length} lines · Ctrl+Enter to run
                   </div>
                 </div>
 
@@ -399,6 +470,12 @@ export default function App() {
                   <textarea
                     value={sourceCode}
                     onChange={(e) => setSourceCode(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                        e.preventDefault();
+                        handleCompileAndRun();
+                      }
+                    }}
                     spellCheck={false}
                     aria-label="Atto-Lang source code editor"
                     className="flex-1 w-full p-4 bg-transparent text-slate-900 dark:text-slate-100 resize-none focus:outline-none leading-6 font-mono"
@@ -446,7 +523,14 @@ export default function App() {
               </div>
 
               {/* Right Column: Multi-Stage Output Inspector */}
-              <div className="lg:col-span-6 flex flex-col rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
+              <div
+                ref={outputPanelRef}
+                className={`lg:col-span-6 flex flex-col rounded-lg border bg-white dark:bg-[#111827] overflow-hidden transition-shadow duration-200 ${
+                  justRan
+                    ? "border-blue-500 ring-2 ring-blue-500/35"
+                    : "border-slate-200 dark:border-slate-800"
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
                   <div className="flex items-center gap-1">
                     {(
@@ -462,7 +546,7 @@ export default function App() {
                         key={tab.id}
                         type="button"
                         onClick={() => setInspectorTab(tab.id)}
-                        className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                        className={`cursor-pointer px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                           inspectorTab === tab.id
                             ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900"
                             : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
@@ -478,10 +562,13 @@ export default function App() {
                   {inspectorTab === "runtime" && (
                     <div className="space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800 text-xs">
-                        <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
+                        <div className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-400">
                           <Terminal className="w-3.5 h-3.5" />
+                          <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100 font-medium">
+                            Run #{runCount}
+                          </span>
+                          <span aria-hidden="true">·</span>
                           <span>
-                            Status:{" "}
                             <strong
                               className={
                                 compilation.execution.success
@@ -498,7 +585,7 @@ export default function App() {
                           </span>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono tabular-nums">
-                            {compilation.execution.peakMemoryKb} KB peak
+                            {lastRunAt}
                           </span>
                         </div>
                         <div className="font-mono text-slate-700 dark:text-slate-300">
