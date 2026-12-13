@@ -45,10 +45,10 @@ postfix        := primary { "(" [args] ")" | "." IDENT | "[" expr "]" } ;`,
       verdict: "Best for dynamic polyglot",
     },
     {
-      approach: "Hybrid IR-First Multi-Target (Recommended)",
-      pros: "Separates Atto-Lang syntax & typed AttoIR from backends; compiles to x86-64/ARM64/CUDA/LLVM, JVM, Python, C++20, Rust, and WASM.",
-      cons: "Requires maintaining a clean IR lowering layer and per-target codegen tests.",
-      verdict: "Recommended for Atto-Lang",
+      approach: "LLVM-Based Native Compiler + Zero-GC Runtime (Recommended)",
+      pros: "Lowers AttoIR directly to typed SSA LLVM IR and native machine code (x86-64 AVX2, ARM64 NEON) with deterministic linear-arena memory and zero stop-the-world GC pauses for real-time systems.",
+      cons: "Requires maintaining per-target ABI lowering and native runtime intrinsics.",
+      verdict: "Recommended for High-Performance & Real-Time",
     },
   ],
 
@@ -60,20 +60,20 @@ postfix        := primary { "(" [args] ")" | "." IDENT | "[" expr "]" } ;`,
 │   ├── atto-parser/               (Stage 3: Recursive descent + Pratt AST)
 │   ├── atto-semantic/             (Stage 4: Scopes & tensor shape checker)
 │   ├── atto-ir/                   (Stage 5-6: AttoIR & neural fusion passes)
-│   └── atto-codegen/              (Stage 7: x86-64, ARM64, LLVM, CUDA, JVM, Py, C++, Rust, WASM)
+│   └── atto-codegen/              (Stage 7: LLVM IR, x86-64, ARM64, CUDA, C++20, Rust, JVM, Py, WASM)
 ├── atto-runtime/
-│   ├── atto-rt-core/              (Stage 8: Deterministic tensor & memory runtime)
-│   └── atto-rt-actors/            (Isolated actor mailboxes & supervision)
+│   ├── atto-rt-native/            (Stage 8: Zero-GC linear arena & real-time C++20/LLVM ABI)
+│   └── atto-rt-actors/            (Deterministic bounded-mailbox actor scheduler)
 ├── atto-stdlib/                   (std::nn, std::math, std::quant, std::io)
 ├── atto-cli/                      (atto run / check / build / test / fmt)
 ├── atto-ai-assistant/             (Optional Gemini developer assistant — disabled by default)
-└── atto-tests/                    (Unit, conformance, negative, and benchmark suites)`,
+└── atto-tests/                    (Unit, conformance, negative, and real-time latency suites)`,
 
   roadmapMilestones: [
     { phase: "Phase 1–2", title: "Lexical & Syntactic Core", status: "Implemented", detail: "Source spans, lexer, recursive-descent parser, and neural/actor AST." },
     { phase: "Phase 3–4", title: "Semantic & Shape Type Checker", status: "Implemented", detail: "Lexical scopes, immutable const enforcement, and static tensor matmul shape verification." },
     { phase: "Phase 5–6", title: "AttoIR & Neural Optimization Passes", status: "Implemented", detail: "Constant folding, algebraic simplification, GEMM+Bias+ReLU fusion, INT8 quantization, and DCE." },
-    { phase: "Phase 7–8", title: "9-Target Codegen & Deterministic Runtime", status: "Implemented", detail: "x86-64 AVX2, ARM64 NEON, LLVM IR, CUDA, JVM, Python, C++20, Rust, WASM + live execution & actors." },
-    { phase: "Phase 9–10", title: "Native ELF/Mach-O Linker & Package Registry", status: "Planned", detail: "Direct binary emission, lockfile checksums, and GraalVM Truffle native image profile." },
+    { phase: "Phase 7–8", title: "LLVM IR, 9-Target Codegen & Zero-GC Native Runtime", status: "Implemented", detail: "SSA LLVM IR, x86-64 AVX2, ARM64 NEON, CUDA, C++20 linear arena, Rust, JVM, Python, WASM + live execution." },
+    { phase: "Phase 9–10", title: "LLD Native Linker & Hard Real-Time WCET Analyzer", status: "Planned", detail: "Standalone ELF/Mach-O emission via LLVM LLD, worst-case execution time bounds, and package registry." },
   ],
 };

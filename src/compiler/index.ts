@@ -61,6 +61,8 @@ export function compileAndRunAtto(
           tensorOpsExecuted: 0,
           actorMessagesProcessed: 0,
           peakMemoryKb: 0,
+          arenaBytesAllocated: 0,
+          zeroGcMode: true,
         };
 
   const compileMs = Math.max(0.1, Math.round((performance.now() - t0) * 100) / 100);

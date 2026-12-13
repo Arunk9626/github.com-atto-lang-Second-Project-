@@ -7,12 +7,43 @@ export interface AttoExample {
 
 export const ATTO_EXAMPLES: AttoExample[] = [
   {
+    id: "realtime-llvm",
+    title: "Real-Time LLVM Native Control",
+    subtitle: "Zero-GC linear arena inference & deterministic actor loop",
+    code: `import std::nn
+import std::actors
+target llvm_ir, x86_64, arm64, cpp20_simd, rust_ndarray
+
+const DEADLINE_US = 250
+
+actor TelemetryController {
+  let tick = 0
+
+  on step(sensor_vec) {
+    let weights = [[0.85, -0.35], [0.40, 0.90], [-0.20, 0.65]]
+    let bias = [0.05, -0.02]
+    // Fused into single @atto_rt_gemm_bias_relu_f32 LLVM call
+    let cmd = relu((sensor_vec @ weights) + bias)
+    tick = tick + 1
+    print("RT tick #", tick, "actuator:", cmd, "mode:", argmax(cmd))
+  }
+}
+
+fn main() {
+  print("Deadline budget (us):", DEADLINE_US)
+  let ctrl = spawn TelemetryController()
+  send ctrl.step([1.1, 0.4, -0.2])
+  send ctrl.step([0.3, -0.8, 1.4])
+  return DEADLINE_US
+}`,
+  },
+  {
     id: "neural-mlp",
     title: "Neural MLP & Operator Fusion",
     subtitle: "Fuses MATMUL + Bias + ReLU into single hardware SIMD kernel",
     code: `import std::nn
 import std::quant
-target x86_64, arm64, cuda, jvm_java, python_pytorch, rust_ndarray
+target llvm_ir, x86_64, arm64, cuda, jvm_java, python_pytorch, rust_ndarray
 
 model ClassifierMLP {
   layer hidden = linear(3, 2)

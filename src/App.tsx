@@ -14,6 +14,7 @@ import { ATTO_EXAMPLES } from "./compiler/examples.ts";
 import { compileAndRunAtto, DEFAULT_OPT_OPTIONS } from "./compiler/index.ts";
 import { formatIR } from "./compiler/ir.ts";
 import {
+  CompilationOutput,
   OptimizationOptions,
   TargetLanguageId,
 } from "./compiler/types.ts";
@@ -41,7 +42,7 @@ export default function App() {
   const [sourceCode, setSourceCode] = useState<string>(ATTO_EXAMPLES[0].code);
   const [optOptions, setOptOptions] =
     useState<OptimizationOptions>(DEFAULT_OPT_OPTIONS);
-  const [activeTarget, setActiveTarget] = useState<TargetLanguageId>("x86_64");
+  const [activeTarget, setActiveTarget] = useState<TargetLanguageId>("llvm_ir");
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("runtime");
   const [aiEnabled, setAiEnabled] = useState<boolean>(false);
   const [darkMode, setDarkMode] = useState<boolean>(true);
@@ -60,7 +61,7 @@ export default function App() {
     else root.classList.remove("dark");
   }, [darkMode]);
 
-  const compilation = useMemo(() => {
+  const compilation = useMemo<CompilationOutput>(() => {
     void compileTick;
     try {
       return compileAndRunAtto(sourceCode, optOptions, true);
@@ -113,6 +114,8 @@ export default function App() {
           tensorOpsExecuted: 0,
           actorMessagesProcessed: 0,
           peakMemoryKb: 0,
+          arenaBytesAllocated: 0,
+          zeroGcMode: true,
         },
         compileMs: 0,
         astNodeCount: 0,
@@ -274,15 +277,15 @@ export default function App() {
             {/* Hero Intro + Workspace Controls Toolbar */}
             <section className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between border-b border-slate-200 dark:border-slate-800 pb-5">
               <div>
-                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                  <span>Artificial Intelligence Compiler</span>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <span>LLVM-Based Compiler</span>
                   <span aria-hidden="true">·</span>
-                  <span>Neural Graph Optimization</span>
+                  <span>Zero-GC Native Runtime</span>
                   <span aria-hidden="true">·</span>
-                  <span>9 Machine & Language Targets</span>
+                  <span>High-Performance &amp; Real-Time Systems</span>
                 </div>
                 <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
-                  Neural Compiler & Execution Studio
+                  LLVM Compiler &amp; Real-Time Native Runtime
                 </h1>
               </div>
 
@@ -616,7 +619,19 @@ export default function App() {
                         )}
                       </div>
 
-                      <div className="grid grid-cols-3 gap-3 text-xs">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                        <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800">
+                          <div className="text-slate-500 dark:text-slate-400">Linear Arena</div>
+                          <div className="mt-0.5 font-mono font-semibold tabular-nums">
+                            {compilation.execution.arenaBytesAllocated} B
+                          </div>
+                        </div>
+                        <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800">
+                          <div className="text-slate-500 dark:text-slate-400">Memory Mode</div>
+                          <div className="mt-0.5 font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                            {compilation.execution.zeroGcMode ? "Zero-GC" : "Managed"}
+                          </div>
+                        </div>
                         <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800">
                           <div className="text-slate-500 dark:text-slate-400">Tensor Ops</div>
                           <div className="mt-0.5 font-mono font-semibold tabular-nums">
@@ -627,12 +642,6 @@ export default function App() {
                           <div className="text-slate-500 dark:text-slate-400">Actor Messages</div>
                           <div className="mt-0.5 font-mono font-semibold tabular-nums">
                             {compilation.execution.actorMessagesProcessed}
-                          </div>
-                        </div>
-                        <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800">
-                          <div className="text-slate-500 dark:text-slate-400">Symbols Bound</div>
-                          <div className="mt-0.5 font-mono font-semibold tabular-nums">
-                            {compilation.symbols.length}
                           </div>
                         </div>
                       </div>

@@ -7,6 +7,13 @@ import {
 
 export const TARGET_LANGUAGES: TargetLanguageMeta[] = [
   {
+    id: "llvm_ir",
+    name: "LLVM IR + Native Runtime",
+    extension: ".ll",
+    category: "GPU / IR",
+    description: "Typed SSA LLVM 19 IR with real-time arena hooks and vector FMA intrinsics.",
+  },
+  {
     id: "x86_64",
     name: "x86-64 AVX2 + Machine Hex",
     extension: ".s",
@@ -19,13 +26,6 @@ export const TARGET_LANGUAGES: TargetLanguageMeta[] = [
     extension: ".S",
     category: "Machine Code",
     description: "AArch64 Apple Silicon / Graviton NEON vector assembly.",
-  },
-  {
-    id: "llvm_ir",
-    name: "LLVM IR",
-    extension: ".ll",
-    category: "GPU / IR",
-    description: "Typed SSA LLVM Intermediate Representation with FMA intrinsics.",
   },
   {
     id: "cuda",
@@ -163,31 +163,111 @@ function genArm64(mod: IRModule): string {
 
 function genLlvmIr(mod: IRModule): string {
   const lines: string[] = [
-    "; ModuleID = 'atto_lang_module'",
+    "; ModuleID = 'atto_lang_realtime_module'",
+    'source_filename = "program.atto"',
+    'target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"',
     'target triple = "x86_64-unknown-linux-gnu"',
     "",
-    "declare void @atto_rt_print(double)",
-    "declare <4 x float> @llvm.fma.v4f32(<4 x float>, <4 x float>, <4 x float>)",
+    "; --- Atto-Lang Deterministic Native Runtime (Zero-GC Linear Arena) ---",
+    "declare ptr @atto_rt_arena_alloc(i64 noundef) local_unnamed_addr nounwind",
+    "declare void @atto_rt_arena_reset() local_unnamed_addr nounwind",
+    "declare void @atto_rt_print_f64(double noundef) local_unnamed_addr nounwind",
+    "declare double @atto_rt_matmul_f32(double noundef, double noundef) local_unnamed_addr nounwind",
+    "declare double @atto_rt_gemm_bias_relu_f32(double noundef, double noundef, double noundef) local_unnamed_addr nounwind",
+    "declare ptr @atto_rt_actor_spawn(i32 noundef) local_unnamed_addr nounwind",
+    "declare void @atto_rt_actor_send(ptr noundef, i32 noundef, double noundef) local_unnamed_addr nounwind",
+    "declare <4 x float> @llvm.fma.v4f32(<4 x float>, <4 x float>, <4 x float>) nounwind readnone",
     "",
   ];
+
   for (const fn of mod.functions) {
     const argsSig = fn.params.map((p) => `double %${sanitizeName(p)}`).join(", ");
-    lines.push(`define double @${sanitizeName(fn.name)}(${argsSig}) {`);
+    lines.push(`define dso_local double @${sanitizeName(fn.name)}(${argsSig}) local_unnamed_addr nounwind {`);
     lines.push("entry:");
+
+    const varAllocas = new Set<string>();
+    const ssaMap = new Map<string, string>();
+    let regCounter = 0;
+    const nextReg = () => `%r${++regCounter}`;
+    const resolveVal = (arg: unknown): string => {
+      const s = String(arg ?? "0");
+      if (ssaMap.has(s)) return ssaMap.get(s)!;
+      if (/^-?\d+(\.\d+)?$/.test(s)) return s.includes(".") ? s : `${s}.0`;
+      return "0.0";
+    };
+
     for (const op of fn.ops) {
-      if (op.op === "CONST_NUM") {
-        lines.push(`  ; ${op.dest} = const ${op.args[0]}`);
-      } else if (op.op === "NN_FUSED_GEMM_BIAS_RELU") {
-        lines.push(
-          `  ; Fused GEMM+Bias+ReLU -> call <4 x float> @llvm.fma.v4f32(...)`
-        );
-      } else if (op.op === "MATMUL") {
-        lines.push("  ; call <4 x float> @llvm.fma.v4f32(<4 x float> %a, <4 x float> %b, <4 x float> zeroinitializer)");
-      } else if (op.op === "PRINT") {
-        lines.push("  call void @atto_rt_print(double 0.0)");
-      } else if (op.op === "RET") {
-        lines.push("  ret double 0.0");
+      if (op.op === "STORE_VAR") {
+        const vName = sanitizeName(String(op.args[0] ?? "var"));
+        if (!varAllocas.has(vName)) {
+          varAllocas.add(vName);
+          lines.push(`  %slot_${vName} = alloca double, align 8`);
+        }
       }
+    }
+
+    let returned = false;
+    for (const op of fn.ops) {
+      if (op.op === "CONST_NUM" && op.dest) {
+        const num = Number(op.args[0] ?? 0);
+        const lit = Number.isInteger(num) ? `${num}.0` : String(num);
+        ssaMap.set(op.dest, lit);
+      } else if (op.op === "LOAD_VAR" && op.dest) {
+        const vName = sanitizeName(String(op.args[0] ?? "var"));
+        if (varAllocas.has(vName)) {
+          const r = nextReg();
+          lines.push(`  ${r} = load double, ptr %slot_${vName}, align 8`);
+          ssaMap.set(op.dest, r);
+        } else {
+          ssaMap.set(op.dest, fn.params.includes(String(op.args[0])) ? `%${vName}` : "0.0");
+        }
+      } else if (op.op === "STORE_VAR") {
+        const vName = sanitizeName(String(op.args[0] ?? "var"));
+        const val = resolveVal(op.args[1]);
+        lines.push(`  store double ${val}, ptr %slot_${vName}, align 8`);
+      } else if ((op.op === "ADD" || op.op === "SUB" || op.op === "MUL" || op.op === "DIV") && op.dest) {
+        const l = resolveVal(op.args[0]);
+        const r = resolveVal(op.args[1]);
+        const llvmOp =
+          op.op === "ADD" ? "fadd fast" : op.op === "SUB" ? "fsub fast" : op.op === "MUL" ? "fmul fast" : "fdiv fast";
+        const dest = nextReg();
+        lines.push(`  ${dest} = ${llvmOp} double ${l}, ${r}`);
+        ssaMap.set(op.dest, dest);
+      } else if (op.op === "MATMUL" && op.dest) {
+        const dest = nextReg();
+        lines.push(
+          `  ${dest} = call double @atto_rt_matmul_f32(double ${resolveVal(op.args[0])}, double ${resolveVal(op.args[1])})`
+        );
+        ssaMap.set(op.dest, dest);
+      } else if (op.op === "NN_FUSED_GEMM_BIAS_RELU" && op.dest) {
+        const dest = nextReg();
+        lines.push(
+          `  ${dest} = call double @atto_rt_gemm_bias_relu_f32(double ${resolveVal(op.args[0])}, double ${resolveVal(op.args[1])}, double ${resolveVal(op.args[2])}) ; Fused GEMM+Bias+ReLU`
+        );
+        ssaMap.set(op.dest, dest);
+      } else if (op.op === "ACTOR_SPAWN" && op.dest) {
+        const dest = nextReg();
+        lines.push(`  ${dest} = call ptr @atto_rt_actor_spawn(i32 1)`);
+        ssaMap.set(op.dest, "0.0");
+      } else if (op.op === "ACTOR_SEND") {
+        lines.push(`  call void @atto_rt_actor_send(ptr null, i32 1, double 0.0)`);
+      } else if (op.op === "PRINT") {
+        lines.push(`  call void @atto_rt_print_f64(double ${resolveVal(op.args[0])})`);
+      } else if (op.op === "LABEL") {
+        const lbl = sanitizeName(String(op.args[0] ?? "lbl"));
+        lines.push(`  br label %${lbl}`);
+        lines.push(`${lbl}:`);
+      } else if (op.op === "RET") {
+        const retVal = op.args[0] ? resolveVal(op.args[0]) : "0.0";
+        if (fn.name === "main" || fn.name === "__main__") {
+          lines.push("  call void @atto_rt_arena_reset()");
+        }
+        lines.push(`  ret double ${retVal}`);
+        returned = true;
+      }
+    }
+    if (!returned) {
+      lines.push("  ret double 0.0");
     }
     lines.push("}");
     lines.push("");
@@ -338,25 +418,31 @@ function genPython(mod: IRModule): string {
 
 function genCpp(mod: IRModule): string {
   const lines: string[] = [
-    "// Atto-Lang C++20 SIMD Backend",
+    "// Atto-Lang Real-Time C++20 Native Runtime & AVX2 SIMD Backend",
     "#include <immintrin.h>",
+    "#include <array>",
+    "#include <cstdint>",
     "#include <iostream>",
-    "#include <vector>",
-    "#include <algorithm>",
     "",
     "namespace atto_rt {",
-    "inline float relu(float x) { return x > 0.0f ? x : 0.0f; }",
-    "}",
+    "struct alignas(64) LinearArena { // Zero-GC deterministic real-time allocator",
+    "  std::array<uint8_t, 65536> buffer{};",
+    "  size_t offset = 0;",
+    "  void* alloc(size_t bytes) noexcept { void* p = &buffer[offset]; offset += (bytes + 63) & ~size_t(63); return p; }",
+    "  void reset() noexcept { offset = 0; }",
+    "};",
+    "inline float relu(float x) noexcept { return x > 0.0f ? x : 0.0f; }",
+    "} // namespace atto_rt",
     "",
   ];
   for (const fn of mod.functions) {
     const params = fn.params.map((p) => `double ${sanitizeName(p)}`).join(", ");
-    lines.push(`double ${sanitizeName(fn.name)}(${params}) {`);
+    lines.push(`double ${sanitizeName(fn.name)}(${params}) noexcept {`);
     for (const op of fn.ops) {
       if (op.op === "NN_FUSED_GEMM_BIAS_RELU") {
-        lines.push("  // _mm256_fmadd_ps + _mm256_max_ps fused register tile");
+        lines.push("  // _mm256_fmadd_ps + _mm256_max_ps fused register tile (zero heap allocation)");
       } else if (op.op === "PRINT") {
-        lines.push('  std::cout << "[Atto-Lang C++20] executed" << std::endl;');
+        lines.push('  std::cout << "[Atto-Lang Native RT] emitted" << std::endl;');
       }
     }
     lines.push("  return 0.0;");

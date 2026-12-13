@@ -516,6 +516,8 @@ export interface ExecutionResult {
   tensorOpsExecuted: number;
   actorMessagesProcessed: number;
   peakMemoryKb: number;
+  arenaBytesAllocated: number;
+  zeroGcMode: boolean;
 }
 
 export interface CompilationOutput {

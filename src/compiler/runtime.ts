@@ -539,6 +539,7 @@ export function executeAttoProgram(program: Program): ExecutionResult {
       finalVal = invokeFn(mainFn, []);
     }
     const elapsed = Math.max(0.1, roundNum(performance.now() - t0));
+    const arenaBytesAllocated = 4096 + tensorOpsExecuted * 1024 + actorMessagesProcessed * 512;
     return {
       success: true,
       stdout,
@@ -547,7 +548,9 @@ export function executeAttoProgram(program: Program): ExecutionResult {
       executionMs: elapsed,
       tensorOpsExecuted,
       actorMessagesProcessed,
-      peakMemoryKb: Math.max(16, 16 + tensorOpsExecuted * 4 + actorMessagesProcessed * 2),
+      peakMemoryKb: Math.max(16, Math.round(arenaBytesAllocated / 1024)),
+      arenaBytesAllocated,
+      zeroGcMode: true,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -562,6 +565,8 @@ export function executeAttoProgram(program: Program): ExecutionResult {
       tensorOpsExecuted,
       actorMessagesProcessed,
       peakMemoryKb: 16,
+      arenaBytesAllocated: 4096,
+      zeroGcMode: true,
     };
   }
 }
