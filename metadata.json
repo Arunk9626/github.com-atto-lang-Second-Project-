@@ -1,0 +1,6 @@
+{
+  "name": "Atto-Lang",
+  "description": "Independent AI programming language and neural-optimizing compiler generating multi-target machine code across x86-64, ARM64, LLVM, CUDA, JVM, Python, C++, Rust, and WebAssembly.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
